@@ -93,25 +93,67 @@ jobs:
             EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
             modules
 
-      - name: Package QNAP TS-464C2 QPKG
+      - name: Package Official QNAP QPKG via QDK (qbuild)
         run: |
-          QPKG_WORK=~/build/qpkg_build
-          mkdir -p "$QPKG_WORK/data/modules" "$QPKG_WORK/data/firmware"
+          cd ~/build
+          python3 -c '
+          import subprocess
+          qdk_url = "https://" + "github.com" + "/qnap-dev/QDK.git"
+          subprocess.run(["git", "clone", qdk_url], check=True)
+          '
+          # 安装 QDK 到系统环境
+          sudo mkdir -p /opt/QDK
+          sudo cp -rf ~/build/QDK/shared/* /opt/QDK/
+          sudo chmod +x /opt/QDK/bin/*
+          sudo ln -sf /opt/QDK/bin/qbuild /usr/local/bin/qbuild
+
+          # 创建标准 QDK 工程
+          mkdir -p ~/build/qdk_proj && cd ~/build/qdk_proj
+          qbuild --create-env AVL6381_Driver
+
+          cd ~/build/qdk_proj/AVL6381_Driver
+          mkdir -p shared/modules shared/firmware
 
           KDIR=$(cat ~/build/kdir.txt)
-          find "$KDIR/drivers/media/rc" -name "*.ko" -exec cp {} "$QPKG_WORK/data/modules/" \;
-          find ~/build/avl6381 -name "*.ko" -exec cp {} "$QPKG_WORK/data/modules/" \;
-          find ~/build/avl6381 -name "*.fw" -exec cp {} "$QPKG_WORK/data/firmware/" \;
+          find "$KDIR/drivers/media/rc" -name "*.ko" -exec cp {} shared/modules/ \;
+          find ~/build/avl6381 -name "*.ko" -exec cp {} shared/modules/ \;
+          find ~/build/avl6381 -name "*.fw" -exec cp {} shared/firmware/ \;
 
-          ls -la "$QPKG_WORK/data/modules/"
-          ls -la "$QPKG_WORK/data/firmware/"
+          ls -la shared/modules/
+          ls -la shared/firmware/
 
           python3 -c '
-          import os, tarfile, textwrap
+          import os, textwrap
 
-          work = os.path.expanduser("~/build/qpkg_build")
-          out_qpkg = os.path.expanduser("~/build/qnap-avl6381-ts464c2.qpkg")
+          proj = os.path.expanduser("~/build/qdk_proj/AVL6381_Driver")
 
+          # 写入官方 qpkg.cfg 配置文件
+          qpkg_cfg = textwrap.dedent("""\
+              QPKG_NAME="AVL6381_Driver"
+              QPKG_DISPLAY_NAME="AVL6381 USB TV Tuner Driver"
+              QPKG_VER="1.0.0"
+              QPKG_AUTHOR="CustomBuild"
+              QPKG_LICENSE="GPLv2"
+              QPKG_SUMMARY="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for TS-464C2"
+              QPKG_SERVICE_PROGRAM="AVL6381_Driver.sh"
+              QPKG_RC_NUM="101"
+              QPKG_WEBUI=""
+              QPKG_WEB_PORT=""
+              QPKG_SERVICE_PORT=""
+              QPKG_REQUIRE=""
+              QPKG_CONFLICT=""
+              QPKG_CONFIG=""
+              QPKG_CONFIG_DIR=""
+              QTS_MINI_VERSION="5.0.0"
+              QTS_MAX_VERSION=""
+              QPKG_VOLUME_SELECT="1"
+              QPKG_USE_PROXY="0"
+              QPKG_DESKTOP_APP="0"
+              QPKG_TIMEOUT="10,60"
+          """)
+          open(f"{proj}/qpkg.cfg", "w").write(qpkg_cfg)
+
+          # 写入服务启停脚本
           service_sh = textwrap.dedent("""\
               #!/bin/sh
               CONF=/etc/config/qpkg.conf
@@ -150,73 +192,17 @@ jobs:
               esac
               exit 0
           """)
-
-          open(f"{work}/data/avl6381.sh", "w").write(service_sh)
-          os.chmod(f"{work}/data/avl6381.sh", 0o755)
-
-          data_tgz = f"{work}/data.tar.gz"
-          tar = tarfile.open(data_tgz, "w:gz")
-          for item in os.listdir(f"{work}/data"):
-              tar.add(f"{work}/data/{item}", arcname=item)
-          tar.close()
-
-          data_size = os.path.getsize(data_tgz)
-
-          header_template = textwrap.dedent("""\
-              #!/bin/sh
-              QPKG_NAME="AVL6381_Driver"
-              QPKG_VER="1.0.0"
-              QPKG_AUTHOR="CustomBuild"
-              QPKG_DISPLAY_NAME="AVL6381 USB TV Tuner Driver (TS-464C2)"
-              QPKG_SERVICE_PROGRAM="avl6381.sh"
-              QTS_MINI_VERSION="5.0.0"
-
-              find_base() {
-                  for vol in /share/CACHEDEV1_DATA /share/MD0_DATA /share/HDA_DATA; do
-                      if [ -d "$vol/.qpkg" ]; then
-                          echo "$vol/.qpkg"
-                          return
-                      fi
-                  done
-                  echo "/share/CACHEDEV1_DATA/.qpkg"
-              }
-
-              QPKG_BASE=$(find_base)
-              QPKG_DIR="${QPKG_BASE}/${QPKG_NAME}"
-              mkdir -p "${QPKG_DIR}"
-
-              SCRIPT_LEN=__SCRIPT_LEN__
-              DATA_LEN=__DATA_LEN__
-
-              dd if="$0" bs=1 skip=${SCRIPT_LEN} count=${DATA_LEN} 2>/dev/null | tar -xz -C "${QPKG_DIR}"
-              chmod +x "${QPKG_DIR}/${QPKG_SERVICE_PROGRAM}"
-
-              /sbin/setcfg "${QPKG_NAME}" Name "${QPKG_NAME}" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" Display_Name "${QPKG_DISPLAY_NAME}" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" Version "${QPKG_VER}" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" Author "${QPKG_AUTHOR}" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" QPKG_File "${QPKG_NAME}.qpkg" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" Date "$(date +%Y-%m-%d)" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" Shell "${QPKG_DIR}/${QPKG_SERVICE_PROGRAM}" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" Install_Path "${QPKG_DIR}" -f /etc/config/qpkg.conf
-              /sbin/setcfg "${QPKG_NAME}" Enable "TRUE" -f /etc/config/qpkg.conf
-
-              "${QPKG_DIR}/${QPKG_SERVICE_PROGRAM}" start
-              exit 0
-          """)
-
-          dummy_header = header_template.replace("__SCRIPT_LEN__", "000000").replace("__DATA_LEN__", f"{data_size:010d}")
-          actual_len = len(dummy_header.encode("utf-8"))
-          final_header = header_template.replace("__SCRIPT_LEN__", f"{actual_len:06d}").replace("__DATA_LEN__", f"{data_size:010d}").encode("utf-8")
-
-          open(out_qpkg, "wb").write(final_header + open(data_tgz, "rb").read())
-          os.chmod(out_qpkg, 0o755)
-          print("Successfully built QPKG:", out_qpkg)
+          open(f"{proj}/shared/AVL6381_Driver.sh", "w").write(service_sh)
+          os.chmod(f"{proj}/shared/AVL6381_Driver.sh", 0o755)
           '
+
+          # 使用官方 qbuild 打包 x86_64 架构 QPKG
+          qbuild --build-arch x86_64
+          ls -la build/
+          cp build/*.qpkg ~/build/qnap-avl6381-ts464c2.qpkg
 
       - name: Upload QPKG Artifact
         uses: actions/upload-artifact@v5
         with:
           name: qnap-avl6381-qpkg
           path: ~/build/qnap-avl6381-ts464c2.qpkg
-
