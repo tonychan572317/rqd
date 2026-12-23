@@ -19,7 +19,7 @@ jobs:
         run: |
           mkdir -p ~/build && cd ~/build
           python3 -c '
-          import subprocess
+          import subprocess, re
 
           sf_base = "https://" + "sourceforge.net" + "/projects/dsgpl/files"
           tc_url = f"{sf_base}/Tool%20Chain/DSM%206.2.4%20Tool%20Chains/Intel%20x86%20Linux%204.4.59%20%28Apollolake%29/apollolake-gcc493_glibc220_linaro_x86_64-GPL.txz/download"
@@ -27,24 +27,24 @@ jobs:
           print("Downloading toolchain via wget...")
           subprocess.run(["wget", "-nv", tc_url, "-O", "toolchain.txz"], check=True)
 
-          kr_candidates = [
-              f"{sf_base}/Synology%20NAS%20GPL%20Source/25426branch/apollolake/linux-4.4.x.txz/download",
-              f"{sf_base}/Synology%20NAS%20GPL%20Source/25426branch/apollolake-source/linux-4.4.x.txz/download",
-              f"{sf_base}/Synology%20NAS%20GPL%20Source/24922branch/apollolake-source/linux-4.4.x.txz/download",
-              f"{sf_base}/Synology%20NAS%20GPL%20Source/24922branch/apollolake/linux-4.4.x.txz/download",
-              f"{sf_base}/Synology%20NAS%20GPL%20Source/23739branch/apollolake-source/linux-4.4.x.txz/download",
-              f"{sf_base}/Synology%20NAS%20GPL%20Source/23739branch/apollolake/linux-4.4.x.txz/download"
-          ]
+          # 用 wget 读取 SourceForge 25426branch 目录页并自动提取 linux-4.4 链接
+          branch_url = f"{sf_base}/Synology%20NAS%20GPL%20Source/25426branch/"
+          subprocess.run(["wget", "-q", branch_url, "-O", "branch.html"], check=True)
+          html = open("branch.html", encoding="utf-8", errors="ignore").read()
 
-          ok = False
-          for u in kr_candidates:
-              print("Trying kernel URL:", u)
-              res = subprocess.run(["wget", "-nv", u, "-O", "kernel.txz"])
-              if res.returncode == 0:
-                  ok = True
-                  break
-          if not ok:
-              raise RuntimeError("All kernel URL candidates failed")
+          # 查找 apollolake 相关子目录
+          sub_matches = re.findall(r"href=\"(/projects/dsgpl/files/Synology%20NAS%20GPL%20Source/25426branch/[^\"]*apollolake[^\"]*)\"", html, re.I)
+          print("Found subdirs:", sub_matches)
+          sub_url = "https://" + "sourceforge.net" + sub_matches[0]
+          subprocess.run(["wget", "-q", sub_url, "-O", "sub.html"], check=True)
+          sub_html = open("sub.html", encoding="utf-8", errors="ignore").read()
+
+          kr_matches = re.findall(r"href=\"(https?://[^\"]*linux-4\.4[^\"]*\.txz/download)\"", sub_html, re.I)
+          if not kr_matches:
+              rel_matches = re.findall(r"href=\"(/projects/dsgpl/files/[^\"]*linux-4\.4[^\"]*\.txz/download)\"", sub_html, re.I)
+              kr_matches = ["https://" + "sourceforge.net" + m for m in rel_matches]
+          print("Downloading kernel:", kr_matches[0])
+          subprocess.run(["wget", "-nv", kr_matches[0], "-O", "kernel.txz"], check=True)
           '
           tar -xf toolchain.txz
           tar -xf kernel.txz
@@ -181,5 +181,4 @@ jobs:
         with:
           name: avl6381-driver-apollolake-6.2
           path: ~/build/avl6381-driver-apollolake-6.2.spk
-
 
