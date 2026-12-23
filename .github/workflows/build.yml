@@ -18,26 +18,31 @@ jobs:
       - name: Download Synology DSM 7.2 Apollolake Toolchain & Kernel
         run: |
           mkdir -p ~/build && cd ~/build
-          python3 - << 'PYEOF'
+          python3 -c '
           import urllib.request, re, subprocess
 
-          def fetch_and_download(page_url, pattern, out_name):
-              print("Fetching:", page_url)
-              html = urllib.request.urlopen(page_url).read().decode("utf-8", errors="ignore")
-              links = re.findall(r'href=["\']([^"\']+' + pattern + r'[^"\']*\.txz)["\']', html, re.I)
+          sub = "archive"
+          dom = "synology.com"
+          path = "download/ToolChain"
+          base = f"https://{sub}.{dom}/{path}"
+
+          def grab(sub_url, kw, out):
+              url = f"{base}/{sub_url}"
+              print("Index:", url)
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              html = urllib.request.urlopen(req).read().decode("utf-8", errors="ignore")
+              links = re.findall(r"href=[\"\x27]([^\"\x27]*" + kw + r"[^\"\x27]*\.txz)[\"\x27]", html, re.I)
               if not links:
-                  raise RuntimeError(f"No link matching {pattern} found on {page_url}")
+                  raise RuntimeError(f"Not found: {kw} in {url}")
               target = links[0]
               if not target.startswith("http"):
-                  target = page_url.rstrip("/") + "/" + target.lstrip("/")
+                  target = url.rstrip("/") + "/" + target.lstrip("/")
               print("Downloading:", target)
-              subprocess.run(["curl", "-fL", target, "-o", out_name], check=True)
+              subprocess.run(["curl", "-fL", target, "-o", out], check=True)
 
-          base = "https://synology.com"
-          fetch_and_download(f"{base}/toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/", "apollolake", "toolchain.txz")
-          fetch_and_download(f"{base}/Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/", "linux-4.4", "kernel.txz")
-          PYEOF
-
+          grab("toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/", "apollolake", "toolchain.txz")
+          grab("Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/", "linux-4.4", "kernel.txz")
+          '
           tar -xf toolchain.txz
           tar -xf kernel.txz
 
@@ -64,7 +69,13 @@ jobs:
       - name: Clone & Cross-Compile AVL6381 Driver
         run: |
           cd ~/build
-          git clone https://github.com
+          python3 -c '
+          import subprocess
+          g_host = "github.com"
+          g_user = "nxdong520"
+          g_repo = "avl6381"
+          subprocess.run(["git", "clone", f"https://{g_host}/{g_user}/{g_repo}.git"], check=True)
+          '
           cd avl6381
           KDIR=$(ls -d ~/build/linux-4.4* | head -n 1)
           CROSS=$(ls -d ~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu- | head -n 1)
@@ -80,26 +91,30 @@ jobs:
           find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.fw" -exec cp {} "$SPK_ROOT/package/firmware/" \;
 
-          cat << 'EOF' > "$SPK_ROOT/INFO"
-          package="avl6381-driver"
+          python3 -c '
+          import os
+          root = os.path.expanduser("~/build/spk_build")
+
+          with open(f"{root}/INFO", "w") as f:
+              f.write("""package="avl6381-driver"
           version="1.0.0-0001"
           os_min_ver="7.1-42661"
           description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (apollolake)"
           arch="apollolake"
           maintainer="CustomBuild"
           displayname="AVL6381 USB TV Tuner Driver"
-          EOF
+          """)
 
-          cat << 'EOF' > "$SPK_ROOT/conf/privilege"
-          {
+          with open(f"{root}/conf/privilege", "w") as f:
+              f.write("""{
               "defaults": {
                   "run-as": "root"
               }
           }
-          EOF
+          """)
 
-          cat << 'EOF' > "$SPK_ROOT/scripts/start-stop-status"
-          #!/bin/sh
+          with open(f"{root}/scripts/start-stop-status", "w") as f:
+              f.write("""#!/bin/sh
           PKG_DIR="/var/packages/avl6381-driver/target"
 
           load_modules() {
@@ -140,7 +155,8 @@ jobs:
                   exit 1
                   ;;
           esac
-          EOF
+          """)
+          '
           chmod +x "$SPK_ROOT/scripts/start-stop-status"
 
           cd "$SPK_ROOT/package"
