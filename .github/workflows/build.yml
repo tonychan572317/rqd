@@ -120,12 +120,14 @@ jobs:
           sudo chmod +x /opt/QDK/bin/*
           sudo ln -sf /opt/QDK/bin/qbuild /usr/local/bin/qbuild
           printf "[QDK]\nInstall_Path = /opt/QDK\n" | sudo tee /etc/config/qpkg.conf
-          export QDK_PATH=/opt/QDK
 
+          # 在工作目录建立 QDK 软链接以便 qbuild 定位 scripts/qinstall.sh
           mkdir -p ~/build/qdk_proj && cd ~/build/qdk_proj
+          ln -sf /opt/QDK ~/build/qdk_proj/QDK
           qbuild --create-env AVL6381_Driver
 
           cd ~/build/qdk_proj/AVL6381_Driver
+          ln -sf /opt/QDK ~/build/qdk_proj/AVL6381_Driver/QDK
           mkdir -p shared/modules shared/firmware
 
           KDIR=$(cat ~/build/kdir.txt)
@@ -217,3 +219,4 @@ jobs:
         with:
           name: qnap-avl6381-qpkg
           path: ~/build/qnap-avl6381-ts464c2.qpkg
+
