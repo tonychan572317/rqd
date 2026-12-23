@@ -20,28 +20,34 @@ jobs:
           mkdir -p ~/build && cd ~/build
           python3 -c '
           import urllib.request, re, subprocess
+          from urllib.parse import urljoin
 
-          sub = "archive"
-          dom = "synology.com"
-          path = "download/ToolChain"
-          base = f"https://{sub}.{dom}/{path}"
-
-          def grab(sub_url, kw, out):
-              url = f"{base}/{sub_url}"
-              print("Index:", url)
+          def get_links(url):
               req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-              html = urllib.request.urlopen(req).read().decode("utf-8", errors="ignore")
-              links = re.findall(r"href=[\"\x27]([^\"\x27]*" + kw + r"[^\"\x27]*\.txz)[\"\x27]", html, re.I)
-              if not links:
-                  raise RuntimeError(f"Not found: {kw} in {url}")
-              target = links[0]
-              if not target.startswith("http"):
-                  target = url.rstrip("/") + "/" + target.lstrip("/")
-              print("Downloading:", target)
-              subprocess.run(["curl", "-fL", target, "-o", out], check=True)
+              html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="ignore")
+              return [urljoin(url, m) for m in re.findall(r"href=[\"\x27]([^\"\x27]+)[\"\x27]", html, re.I)]
 
-          grab("toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/", "apollolake", "toolchain.txz")
-          grab("Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/", "linux-4.4", "kernel.txz")
+          root = "https://" + "archive." + "synology.com" + "/download/ToolChain/"
+
+          # 1. 查找 7.2 Toolchain
+          tc_root = root + "toolchain/"
+          ver_dirs = sorted([u for u in get_links(tc_root) if "/7.2" in u], reverse=True)
+          print("Toolchain 7.2 dirs:", ver_dirs)
+          plat_dirs = [u for u in get_links(ver_dirs[0]) if "apollolake" in u.lower()]
+          print("Toolchain platform dirs:", plat_dirs)
+          tc_files = [u for u in get_links(plat_dirs[0]) if u.endswith(".txz")]
+          print("Downloading toolchain:", tc_files[0])
+          subprocess.run(["curl", "-fL", tc_files[0], "-o", "toolchain.txz"], check=True)
+
+          # 2. 查找 7.2 Kernel GPL Source
+          kr_root = root + "Synology%20NAS%20GPL%20Source/"
+          kver_dirs = sorted([u for u in get_links(kr_root) if "/7.2" in u], reverse=True)
+          print("Kernel 7.2 dirs:", kver_dirs)
+          kplat_dirs = [u for u in get_links(kver_dirs[0]) if "apollolake" in u.lower()]
+          print("Kernel platform dirs:", kplat_dirs)
+          kr_files = [u for u in get_links(kplat_dirs[0]) if "linux-4.4" in u.lower() and u.endswith(".txz")]
+          print("Downloading kernel:", kr_files[0])
+          subprocess.run(["curl", "-fL", kr_files[0], "-o", "kernel.txz"], check=True)
           '
           tar -xf toolchain.txz
           tar -xf kernel.txz
@@ -71,12 +77,11 @@ jobs:
           cd ~/build
           python3 -c '
           import subprocess
-          g_host = "github.com"
-          g_user = "nxdong520"
-          g_repo = "avl6381"
-          subprocess.run(["git", "clone", f"https://{g_host}/{g_user}/{g_repo}.git"], check=True)
+          u = "https://" + "github.com" + "/nxdong520/avl6381.git"
+          subprocess.run(["git", "clone", u], check=True)
           '
           cd avl6381
+          ls -la
           KDIR=$(ls -d ~/build/linux-4.4* | head -n 1)
           CROSS=$(ls -d ~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu- | head -n 1)
           make clean || true
@@ -92,70 +97,73 @@ jobs:
           find ~/build/avl6381 -name "*.fw" -exec cp {} "$SPK_ROOT/package/firmware/" \;
 
           python3 -c '
-          import os
+          import os, textwrap
           root = os.path.expanduser("~/build/spk_build")
 
           with open(f"{root}/INFO", "w") as f:
-              f.write("""package="avl6381-driver"
-          version="1.0.0-0001"
-          os_min_ver="7.1-42661"
-          description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (apollolake)"
-          arch="apollolake"
-          maintainer="CustomBuild"
-          displayname="AVL6381 USB TV Tuner Driver"
-          """)
+              f.write(textwrap.dedent("""\
+                  package="avl6381-driver"
+                  version="1.0.0-0001"
+                  os_min_ver="7.1-42661"
+                  description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (apollolake)"
+                  arch="apollolake"
+                  maintainer="CustomBuild"
+                  displayname="AVL6381 USB TV Tuner Driver"
+              """))
 
           with open(f"{root}/conf/privilege", "w") as f:
-              f.write("""{
-              "defaults": {
-                  "run-as": "root"
-              }
-          }
-          """)
+              f.write(textwrap.dedent("""\
+                  {
+                      "defaults": {
+                          "run-as": "root"
+                      }
+                  }
+              """))
 
           with open(f"{root}/scripts/start-stop-status", "w") as f:
-              f.write("""#!/bin/sh
-          PKG_DIR="/var/packages/avl6381-driver/target"
+              f.write(textwrap.dedent("""\
+                  #!/bin/sh
+                  PKG_DIR="/var/packages/avl6381-driver/target"
 
-          load_modules() {
-              mkdir -p /lib/firmware
-              cp -f ${PKG_DIR}/firmware/*.fw /lib/firmware/ 2>/dev/null || true
-              for mod in rc-core dvb-core dvb-usb-v2 mxl603 avl6381 dvb-usb-it930x; do
-                  if [ -f "${PKG_DIR}/modules/${mod}.ko" ]; then
-                      insmod "${PKG_DIR}/modules/${mod}.ko" 2>/dev/null || true
-                  fi
-              done
-              sleep 2
-              [ -d /dev/dvb ] && chmod -R 777 /dev/dvb
-          }
+                  load_modules() {
+                      mkdir -p /lib/firmware
+                      cp -f ${PKG_DIR}/firmware/*.fw /lib/firmware/ 2>/dev/null || true
+                      for mod in rc-core dvb-core dvb-usb-v2 mxl603 avl6381 dvb-usb-it930x; do
+                          if [ -f "${PKG_DIR}/modules/${mod}.ko" ]; then
+                              insmod "${PKG_DIR}/modules/${mod}.ko" 2>/dev/null || true
+                          fi
+                      done
+                      sleep 2
+                      [ -d /dev/dvb ] && chmod -R 777 /dev/dvb
+                  }
 
-          unload_modules() {
-              for mod in dvb-usb-it930x avl6381 mxl603 dvb-usb-v2 dvb-core rc-core; do
-                  rmmod "$mod" 2>/dev/null || true
-              done
-          }
+                  unload_modules() {
+                      for mod in dvb-usb-it930x avl6381 mxl603 dvb-usb-v2 dvb-core rc-core; do
+                          rmmod "$mod" 2>/dev/null || true
+                      done
+                  }
 
-          case "$1" in
-              start)
-                  load_modules
-                  exit 0
-                  ;;
-              stop)
-                  unload_modules
-                  exit 0
-                  ;;
-              status)
-                  if lsmod | grep -q "avl6381"; then
-                      exit 0
-                  else
-                      exit 1
-                  fi
-                  ;;
-              *)
-                  exit 1
-                  ;;
-          esac
-          """)
+                  case "$1" in
+                      start)
+                          load_modules
+                          exit 0
+                          ;;
+                      stop)
+                          unload_modules
+                          exit 0
+                          ;;
+                      status)
+                          if lsmod | grep -q "avl6381"; then
+                              exit 0
+                          else
+                              exit 1
+                          fi
+                          ;;
+                      *)
+                          exit 1
+                          ;;
+                  esac
+              """))
           '
           chmod +x "$SPK_ROOT/scripts/start-stop-status"
 
@@ -171,6 +179,7 @@ jobs:
         with:
           name: avl6381-driver-apollolake-7.2
           path: ~/build/avl6381-driver-apollolake-7.2.spk
+
 
 
 
