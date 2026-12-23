@@ -227,4 +227,9 @@ jobs:
           print("Successfully built QPKG:", out_qpkg)
           '
 
-      - name: Upload QPKG Artifact
+            - name: Upload QPKG Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: qnap-avl6381-qpkg
+          path: ~/build/AVL6381_Driver_TS464C2_QTS5.2_x86_64.qpkg
+
