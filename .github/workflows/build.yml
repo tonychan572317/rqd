@@ -13,7 +13,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3 gcc-10 g++-10
+          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3 gcc-10 g++-10 file
 
       - name: Download QNAP QTS 5.2 (Linux 5.10.60) GPL Kernel Source
         run: |
@@ -26,7 +26,6 @@ jobs:
           subprocess.run(["wget", "-q", index_url, "-O", "index.html"], check=True)
           html = open("index.html", encoding="utf-8", errors="ignore").read()
 
-          # 自动匹配 QTS 5.2 或 5.1 目录（均使用 5.10.60-qnap 内核）
           dirs = sorted(set(re.findall(r"href=\"(/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/QTS%205\.[12][^\"/]*)/\"", html, re.I)), reverse=True)
           print("Found QTS 5.x GPL dirs:", dirs)
 
@@ -46,8 +45,10 @@ jobs:
           if not ok:
               raise RuntimeError("Failed to find or download QNAP QTS 5.x kernel tarball")
           '
+          file qnap_kernel.tar.gz
           mkdir -p qnap_src
-          tar -xf qnap_kernel.tar.gz -C qnap_src
+          cat qnap_kernel.tar.gz | tar -xf - -C qnap_src || tar -xJf qnap_kernel.tar.gz -C qnap_src || tar -xzf qnap_kernel.tar.gz -C qnap_src
+          find qnap_src -maxdepth 4 -type d
 
       - name: Prepare TS-464C2 (x86_64 5.10.60-qnap) Kernel Headers & RC Core
         run: |
@@ -229,6 +230,3 @@ jobs:
       - name: Upload QPKG Artifact
         uses: actions/upload-artifact@v5
         with:
-          name: AVL6381_Driver_TS464C2_QTS5.2_x86_64
-
-
