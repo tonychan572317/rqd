@@ -26,7 +26,6 @@ jobs:
           subprocess.run(["wget", "-q", sub_url, "-O", "sub.html"], check=True)
           html = open("sub.html", encoding="utf-8", errors="ignore").read()
 
-          # 匹配 QTS_Kernel_5.2.0.*.0.tar.gz 与 .1.tar.gz 分卷并按 .0, .1 顺序排序
           links = sorted(set(re.findall(r"href=\"(https?://[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download|/projects/qosgpl/files/[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download)\"", html, re.I)))
           print("Kernel split parts:", links)
           if not links:
@@ -40,21 +39,21 @@ jobs:
           '
           cat ~/build/parts/kernel_part_* | tar -xzf - -C ~/build/qnap_src
           rm -rf ~/build/parts
-          find ~/build/qnap_src -maxdepth 4 -type d
 
       - name: Prepare TS-464C2 (x86_64 5.10.60-qnap) Kernel Headers & RC Core
         run: |
-          KDIR=$(find ~/build/qnap_src -name "Makefile" -exec grep -l "VERSION = 5" {} \; | head -n 1 | xargs dirname)
-          echo "Detected KDIR=$KDIR"
+          KDIR=~/build/qnap_src/GPL_QTS/src/linux-5.10
+          echo "Using KDIR=$KDIR"
           echo "$KDIR" > ~/build/kdir.txt
-          cd "$KDIR"
 
-          CFG=$(find arch/x86/configs -name "*x86_64*defconfig" -o -name "*qnap*defconfig" | head -n 1)
-          if [ -n "$CFG" ]; then
-            cp "$CFG" .config
-          else
-            make x86_64_defconfig
-          fi
+          # 查找 TS-X64 (TS-464C2 所属系列) 官方内核配置文件
+          ls -la ~/build/qnap_src/GPL_QTS/kernel_cfg/
+          CFG=$(find ~/build/qnap_src/GPL_QTS/kernel_cfg -iname "*TS-X64*" -type f | head -n 1)
+          [ -z "$CFG" ] && CFG=$(find ~/build/qnap_src/GPL_QTS/kernel_cfg -iname "*x86_64*" -type f | head -n 1)
+          echo "Selected kernel config: $CFG"
+
+          cd "$KDIR"
+          cp "$CFG" .config
 
           ./scripts/config --set-str LOCALVERSION "-qnap"
           ./scripts/config --module MEDIA_SUPPORT
@@ -221,3 +220,4 @@ jobs:
         with:
           name: qnap-avl6381-qpkg
           path: ~/build/qnap-avl6381-ts464c2.qpkg
+
