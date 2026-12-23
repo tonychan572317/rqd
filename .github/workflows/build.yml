@@ -1,4 +1,4 @@
-name: Build Synology DSM 6.2.4 AVL6381 Driver SPK
+name: Build Synology DSM 7.2 (4.4.302+) AVL6381 Driver SPK
 
 on:
   push:
@@ -13,40 +13,28 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3
+          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev curl tar xz-utils python3
 
-      - name: Download Synology DSM 6.2.4 Apollolake Toolchain & Kernel
+      - name: Download Synology DSM 7.2 (4.4.302) Apollolake Toolchain & Kernel
         run: |
           mkdir -p ~/build && cd ~/build
           python3 -c '
           import subprocess
 
-          sf_base = "https://" + "sourceforge.net" + "/projects/dsgpl/files"
-          syno_base = "https://" + "global." + "synologydownload.com" + "/download/ToolChain"
+          host = "global." + "synologydownload.com"
+          tc_url = f"https://{host}/download/ToolChain/toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/apollolake-gcc1220_glibc236_x86_64-GPL.txz"
+          kr_url = f"https://{host}/download/ToolChain/Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/linux-4.4.302.txz"
 
-          tc_url = f"{sf_base}/Tool%20Chain/DSM%206.2.4%20Tool%20Chains/Intel%20x86%20Linux%204.4.59%20%28Apollolake%29/apollolake-gcc493_glibc220_linaro_x86_64-GPL.txz/download"
-          print("Downloading toolchain via wget...")
-          subprocess.run(["wget", "-nv", tc_url, "-O", "toolchain.txz"], check=True)
+          print("Downloading toolchain:", tc_url)
+          subprocess.run(["curl", "-fL", "--retry", "3", tc_url, "-o", "toolchain.txz"], check=True)
 
-          kr_candidates = [
-              f"{syno_base}/Synology%20NAS%20GPL%20Source/6.2-25556/apollolake/linux-4.4.x.txz",
-              f"{sf_base}/Synology%20NAS%20GPL%20Source/22259branch/apollolake-source/linux-4.4.x.txz/download"
-          ]
-
-          ok = False
-          for u in kr_candidates:
-              print("Downloading kernel from:", u)
-              res = subprocess.run(["wget", "-nv", u, "-O", "kernel.txz"])
-              if res.returncode == 0:
-                  ok = True
-                  break
-          if not ok:
-              raise RuntimeError("Failed to download DSM 6.2.4 kernel source")
+          print("Downloading kernel:", kr_url)
+          subprocess.run(["curl", "-fL", "--retry", "3", kr_url, "-o", "kernel.txz"], check=True)
           '
           tar -xf toolchain.txz
           tar -xf kernel.txz
 
-      - name: Prepare Synology 6.2.4 Kernel Headers & RC Core
+      - name: Prepare Synology 7.2 Kernel Headers & RC Core
         run: |
           cd ~/build/linux-4.4*
           cp synoconfigs/apollolake .config
@@ -93,10 +81,10 @@ jobs:
             EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
             modules
 
-      - name: Package Synology DSM 6.2.4 SPK
+      - name: Package Synology DSM 7.2 SPK
         run: |
           SPK_ROOT=~/build/spk_build
-          mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts"
+          mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts" "$SPK_ROOT/conf"
 
           find ~/build/linux-4.4*/drivers/media/rc -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
@@ -110,11 +98,20 @@ jobs:
               f.write(textwrap.dedent("""\
                   package="avl6381-driver"
                   version="1.0.1-0002"
-                  os_min_ver="6.2-23739"
-                  description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 6.2.4 (4.4.59+ apollolake)"
+                  os_min_ver="7.1-42661"
+                  description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (4.4.302+ apollolake)"
                   arch="apollolake"
                   maintainer="CustomBuild"
                   displayname="AVL6381 USB TV Tuner Driver"
+              """))
+
+          with open(f"{root}/conf/privilege", "w") as f:
+              f.write(textwrap.dedent("""\
+                  {
+                      "defaults": {
+                          "run-as": "package"
+                      }
+                  }
               """))
 
           with open(f"{root}/scripts/start-stop-status", "w") as f:
@@ -169,10 +166,10 @@ jobs:
           rm -rf "$SPK_ROOT/package"
 
           cd "$SPK_ROOT"
-          tar -cf ~/build/avl6381-driver-apollolake-6.2.spk INFO package.tgz scripts
+          tar -cf ~/build/avl6381-driver-apollolake-7.2.spk INFO package.tgz scripts conf
 
       - name: Upload SPK Artifact
         uses: actions/upload-artifact@v5
         with:
-          name: avl6381-driver-apollolake-6.2
-          path: ~/build/avl6381-driver-apollolake-6.2.spk
+          name: avl6381-driver-apollolake-7.2
+          path: ~/build/avl6381-driver-apollolake-7.2.spk
