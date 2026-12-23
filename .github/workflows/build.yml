@@ -93,7 +93,7 @@ jobs:
           with open(f"{root}/INFO", "w") as f:
               f.write(textwrap.dedent("""\
                   package="avl6381-driver"
-                  version="1.0.2-0003"
+                  version="1.0.3-0004"
                   os_min_ver="7.1-42661"
                   description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (4.4.302+ apollolake)"
                   arch="apollolake"
@@ -110,7 +110,7 @@ jobs:
                   }
               """))
 
-          for s in ["postinst", "preuninst", "postuninst"]:
+          for s in ["preinst", "postinst", "preuninst", "postuninst", "preupgrade", "postupgrade"]:
               with open(f"{root}/scripts/{s}", "w") as f:
                   f.write("#!/bin/sh\nexit 0\n")
 
