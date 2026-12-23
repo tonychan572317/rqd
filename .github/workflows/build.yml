@@ -25,10 +25,7 @@ jobs:
           tc_url = f"https://{host}/download/ToolChain/toolchain/7.2-72806/Intel%20x86%20Linux%204.4.180%20%28Apollolake%29/apollolake-gcc1220_glibc236_x86_64-GPL.txz"
           kr_url = f"https://{host}/download/ToolChain/Synology%20NAS%20GPL%20Source/7.2-72806/apollolake/linux-4.4.x.txz"
 
-          print("Downloading toolchain:", tc_url)
           subprocess.run(["curl", "-fL", "--retry", "3", tc_url, "-o", "toolchain.txz"], check=True)
-
-          print("Downloading kernel:", kr_url)
           subprocess.run(["curl", "-fL", "--retry", "3", kr_url, "-o", "kernel.txz"], check=True)
           '
           tar -xf toolchain.txz
@@ -47,7 +44,6 @@ jobs:
           GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
           export ARCH=x86_64
           export CROSS_COMPILE="${GCC_BIN%gcc}"
-          echo "Using CROSS_COMPILE=$CROSS_COMPILE"
 
           make olddefconfig
           make prepare
@@ -97,7 +93,7 @@ jobs:
           with open(f"{root}/INFO", "w") as f:
               f.write(textwrap.dedent("""\
                   package="avl6381-driver"
-                  version="1.0.1-0002"
+                  version="1.0.2-0003"
                   os_min_ver="7.1-42661"
                   description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (4.4.302+ apollolake)"
                   arch="apollolake"
@@ -113,6 +109,10 @@ jobs:
                       }
                   }
               """))
+
+          for s in ["postinst", "preuninst", "postuninst"]:
+              with open(f"{root}/scripts/{s}", "w") as f:
+                  f.write("#!/bin/sh\nexit 0\n")
 
           with open(f"{root}/scripts/start-stop-status", "w") as f:
               f.write(textwrap.dedent("""\
@@ -159,14 +159,14 @@ jobs:
                   esac
               """))
           '
-          chmod +x "$SPK_ROOT/scripts/start-stop-status"
+          chmod +x "$SPK_ROOT/scripts/"*
 
           cd "$SPK_ROOT/package"
-          tar -czf "$SPK_ROOT/package.tgz" *
+          tar --format=gnu -czf "$SPK_ROOT/package.tgz" *
           rm -rf "$SPK_ROOT/package"
 
           cd "$SPK_ROOT"
-          tar -cf ~/build/avl6381-driver-apollolake-7.2.spk INFO package.tgz scripts conf
+          tar --format=gnu -cf ~/build/avl6381-driver-apollolake-7.2.spk INFO package.tgz scripts conf
 
       - name: Upload SPK Artifact
         uses: actions/upload-artifact@v5
