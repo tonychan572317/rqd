@@ -13,7 +13,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev curl tar xz-utils python3
+          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3
 
       - name: Download Synology DSM 6.2.4 Apollolake Toolchain & Kernel
         run: |
@@ -25,11 +25,11 @@ jobs:
           tc_url = f"{sf_base}/Tool%20Chain/DSM%206.2.4%20Tool%20Chains/Intel%20x86%20Linux%204.4.59%20%28Apollolake%29/apollolake-gcc493_glibc220_linaro_x86_64-GPL.txz/download"
           kr_url = f"{sf_base}/Synology%20NAS%20GPL%20Source/25426branch/apollolake-source/linux-4.4.x.txz/download"
 
-          print("Downloading toolchain:", tc_url)
-          subprocess.run(["curl", "-fL", "--retry", "3", "-A", "Mozilla/5.0", tc_url, "-o", "toolchain.txz"], check=True)
+          print("Downloading toolchain via wget...")
+          subprocess.run(["wget", "-q", "--show-progress", tc_url, "-O", "toolchain.txz"], check=True)
 
-          print("Downloading kernel:", kr_url)
-          subprocess.run(["curl", "-fL", "--retry", "3", "-A", "Mozilla/5.0", kr_url, "-o", "kernel.txz"], check=True)
+          print("Downloading kernel via wget...")
+          subprocess.run(["wget", "-q", "--show-progress", kr_url, "-O", "kernel.txz"], check=True)
           '
           tar -xf toolchain.txz
           tar -xf kernel.txz
@@ -166,3 +166,4 @@ jobs:
         with:
           name: avl6381-driver-apollolake-6.2
           path: ~/build/avl6381-driver-apollolake-6.2.spk
+
