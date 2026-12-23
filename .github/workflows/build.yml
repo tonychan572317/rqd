@@ -15,50 +15,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev curl tar xz-utils python3
 
-      - name: Download Synology DSM 6.2 Apollolake Toolchain & Kernel
+      - name: Download Synology DSM 6.2.4 Apollolake Toolchain & Kernel
         run: |
           mkdir -p ~/build && cd ~/build
           python3 -c '
-          import urllib.request, re, subprocess
-          from urllib.parse import urljoin
+          import subprocess
 
-          def get_links(url):
-              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-              html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="ignore")
-              return [urljoin(url, m) for m in re.findall(r"href=[\"\x27]([^\"\x27]+)[\"\x27]", html, re.I)]
+          sf_base = "https://" + "sourceforge.net" + "/projects/dsgpl/files"
+          tc_url = f"{sf_base}/Tool%20Chain/DSM%206.2.4%20Tool%20Chains/Intel%20x86%20Linux%204.4.59%20%28Apollolake%29/apollolake-gcc493_glibc220_linaro_x86_64-GPL.txz/download"
+          kr_url = f"{sf_base}/Synology%20NAS%20GPL%20Source/25426branch/apollolake-source/linux-4.4.x.txz/download"
 
-          arch_host = "archive." + "synology.com"
-          dl_host = "global." + "synologydownload.com"
+          print("Downloading toolchain:", tc_url)
+          subprocess.run(["curl", "-fL", "--retry", "3", "-A", "Mozilla/5.0", tc_url, "-o", "toolchain.txz"], check=True)
 
-          # 1. 从 toolchain 根目录获取 6.2 版本的准确目录与下载链接（目录很小，不会超时）
-          tc_index = f"https://{arch_host}/download/ToolChain/toolchain/"
-          ver_dirs = sorted([u for u in get_links(tc_index) if "/6.2" in u], reverse=True)
-          print("Found 6.2 toolchain dirs:", ver_dirs)
-          tc_files = [u for u in get_links(ver_dirs[0]) if "apollolake" in u.lower() and "x86_64" in u.lower() and u.endswith(".txz")]
-          print("Downloading toolchain:", tc_files[0])
-          subprocess.run(["curl", "-fL", "--retry", "3", tc_files[0], "-o", "toolchain.txz"], check=True)
-
-          # 2. 提取版本号（或遍历 GPL Source 下的 6.2 目录）直接拼接 linux-4.4.x.txz 链接
-          gpl_index = f"https://{arch_host}/download/ToolChain/Synology%20NAS%20GPL%20Source/"
-          gpl_dirs = sorted([u for u in get_links(gpl_index) if "/6.2" in u], reverse=True)
-          print("Found 6.2 GPL dirs:", gpl_dirs)
-
-          downloaded = False
-          for d in gpl_dirs:
-              ver_tag = d.rstrip("/").split("/")[-1]
-              kr_url = f"https://{dl_host}/download/ToolChain/Synology%20NAS%20GPL%20Source/{ver_tag}/apollolake/linux-4.4.x.txz"
-              print("Trying kernel URL:", kr_url)
-              res = subprocess.run(["curl", "-fL", "--retry", "2", kr_url, "-o", "kernel.txz"])
-              if res.returncode == 0:
-                  downloaded = True
-                  break
-          if not downloaded:
-              raise RuntimeError("Failed to download DSM 6.2 apollolake linux-4.4.x.txz")
+          print("Downloading kernel:", kr_url)
+          subprocess.run(["curl", "-fL", "--retry", "3", "-A", "Mozilla/5.0", kr_url, "-o", "kernel.txz"], check=True)
           '
           tar -xf toolchain.txz
           tar -xf kernel.txz
 
-      - name: Prepare Synology 6.2 Kernel Headers & RC Core
+      - name: Prepare Synology 6.2.4 Kernel Headers & RC Core
         run: |
           cd ~/build/linux-4.4*
           cp synoconfigs/apollolake .config
@@ -104,7 +80,7 @@ jobs:
             EXTRA_CFLAGS="-std=gnu99 -I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
             modules
 
-      - name: Package Synology DSM 6.2 SPK
+      - name: Package Synology DSM 6.2.4 SPK
         run: |
           SPK_ROOT=~/build/spk_build
           mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts"
