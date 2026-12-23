@@ -18,21 +18,32 @@ jobs:
       - name: Download Synology DSM 7.2 Apollolake Toolchain & Kernel
         run: |
           mkdir -p ~/build && cd ~/build
-          PROTO="https"
-          HOST="https://synologydownload.com"
-          DIR="download/ToolChain"
-          TC_FILE="toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/apollolake-gcc1220_glibc236_x86_64-GPL.txz"
-          KR_FILE="Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/linux-4.4.302.txz"
+          python3 - << 'PYEOF'
+          import urllib.request, re, subprocess
 
-          curl -fL "${PROTO}://${HOST}/${DIR}/${TC_FILE}" -o toolchain.txz
-          curl -fL "${PROTO}://${HOST}/${DIR}/${KR_FILE}" -o kernel.txz
+          def fetch_and_download(page_url, pattern, out_name):
+              print("Fetching:", page_url)
+              html = urllib.request.urlopen(page_url).read().decode("utf-8", errors="ignore")
+              links = re.findall(r'href=["\']([^"\']+' + pattern + r'[^"\']*\.txz)["\']', html, re.I)
+              if not links:
+                  raise RuntimeError(f"No link matching {pattern} found on {page_url}")
+              target = links[0]
+              if not target.startswith("http"):
+                  target = page_url.rstrip("/") + "/" + target.lstrip("/")
+              print("Downloading:", target)
+              subprocess.run(["curl", "-fL", target, "-o", out_name], check=True)
+
+          base = "https://synology.com"
+          fetch_and_download(f"{base}/toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/", "apollolake", "toolchain.txz")
+          fetch_and_download(f"{base}/Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/", "linux-4.4", "kernel.txz")
+          PYEOF
 
           tar -xf toolchain.txz
           tar -xf kernel.txz
 
       - name: Build DVB Core Kernel Modules
         run: |
-          cd ~/build/linux-4.4.302
+          cd ~/build/linux-4.4*
           cp synoconfigs/apollolake .config
           ./scripts/config --module MEDIA_SUPPORT
           ./scripts/config --enable MEDIA_DIGITAL_TV_SUPPORT
@@ -42,7 +53,7 @@ jobs:
           ./scripts/config --module RC_CORE
 
           export ARCH=x86_64
-          export CROSS_COMPILE=~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu-
+          export CROSS_COMPILE=$(ls -d ~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu- | head -n 1)
           make olddefconfig
           make prepare
           make modules_prepare
@@ -53,21 +64,19 @@ jobs:
       - name: Clone & Cross-Compile AVL6381 Driver
         run: |
           cd ~/build
-          PROTO="https"
-          GIT_HOST="github.com"
-          REPO_USER="nxdong520"
-          REPO_NAME="avl6381"
-          git clone "${PROTO}://${GIT_HOST}/${REPO_USER}/${REPO_NAME}.git"
+          git clone https://github.com
           cd avl6381
+          KDIR=$(ls -d ~/build/linux-4.4* | head -n 1)
+          CROSS=$(ls -d ~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu- | head -n 1)
           make clean || true
-          make -j$(nproc) KDIR=~/build/linux-4.4.302 ARCH=x86_64 CROSS_COMPILE=~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu-
+          make -j$(nproc) KDIR="$KDIR" ARCH=x86_64 CROSS_COMPILE="$CROSS"
 
       - name: Package Synology SPK
         run: |
           SPK_ROOT=~/build/spk_build
           mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts" "$SPK_ROOT/conf"
 
-          find ~/build/linux-4.4.302/drivers/media -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
+          find ~/build/linux-4.4*/drivers/media -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.fw" -exec cp {} "$SPK_ROOT/package/firmware/" \;
 
@@ -146,6 +155,7 @@ jobs:
         with:
           name: avl6381-driver-apollolake-7.2
           path: ~/build/avl6381-driver-apollolake-7.2.spk
+
 
 
 
