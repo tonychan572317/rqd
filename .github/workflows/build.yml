@@ -1,4 +1,3 @@
-
 name: Build Synology AVL6381 Driver SPK
 
 on:
@@ -20,36 +19,17 @@ jobs:
         run: |
           mkdir -p ~/build && cd ~/build
           python3 -c '
-          import urllib.request, re, subprocess
-          from urllib.parse import urljoin
+          import subprocess
 
-          def get_links(url):
-              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-              html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", errors="ignore")
-              return [urljoin(url, m) for m in re.findall(r"href=[\"\x27]([^\"\x27]+)[\"\x27]", html, re.I)]
+          host = "global." + "synologydownload.com"
+          tc_url = f"https://{host}/download/ToolChain/toolchain/7.2-72806/Intel%20x86%20Linux%204.4.180%20%28Apollolake%29/apollolake-gcc1220_glibc236_x86_64-GPL.txz"
+          kr_url = f"https://{host}/download/ToolChain/Synology%20NAS%20GPL%20Source/7.2-72806/apollolake/linux-4.4.x.txz"
 
-          root = "https://" + "archive." + "synology.com" + "/download/ToolChain/"
+          print("Downloading toolchain:", tc_url)
+          subprocess.run(["curl", "-fL", "--retry", "3", tc_url, "-o", "toolchain.txz"], check=True)
 
-          # 1. 查找 7.2 Toolchain (直接匹配 x86_64 apollolake .txz)
-          tc_root = root + "toolchain/"
-          ver_dirs = sorted([u for u in get_links(tc_root) if "/7.2" in u], reverse=True)
-          print("Toolchain 7.2 dirs:", ver_dirs)
-          tc_files = [u for u in get_links(ver_dirs[0]) if "apollolake" in u.lower() and "x86_64" in u.lower() and u.endswith(".txz")]
-          print("Downloading toolchain:", tc_files[0])
-          subprocess.run(["curl", "-fL", tc_files[0], "-o", "toolchain.txz"], check=True)
-
-          # 2. 查找对应版本的 Kernel GPL Source (直接匹配 apollolake linux-4.4 .txz)
-          kr_root = root + "Synology%20NAS%20GPL%20Source/"
-          kver_dirs = sorted([u for u in get_links(kr_root) if "/7.2" in u], reverse=True)
-          print("Kernel 7.2 dirs:", kver_dirs)
-          kr_links = get_links(kver_dirs[0])
-          kr_files = [u for u in kr_links if "apollolake" in u.lower() and "linux-4.4" in u.lower() and u.endswith(".txz")]
-          if not kr_files:
-              # 若在子目录中则进入 apollolake 子目录查找
-              sub_dirs = [u for u in kr_links if "apollolake" in u.lower()]
-              kr_files = [u for u in get_links(sub_dirs[0]) if "linux-4.4" in u.lower() and u.endswith(".txz")]
-          print("Downloading kernel:", kr_files[0])
-          subprocess.run(["curl", "-fL", kr_files[0], "-o", "kernel.txz"], check=True)
+          print("Downloading kernel:", kr_url)
+          subprocess.run(["curl", "-fL", "--retry", "3", kr_url, "-o", "kernel.txz"], check=True)
           '
           tar -xf toolchain.txz
           tar -xf kernel.txz
