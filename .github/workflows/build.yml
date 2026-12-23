@@ -19,11 +19,11 @@ jobs:
         run: |
           mkdir -p ~/build/parts ~/build/qnap_src && cd ~/build
           python3 -c '
-          import subprocess, re
+          import subprocess, re, time
 
           sf_host = "https://" + "sourceforge.net"
           sub_url = f"{sf_host}/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/QTS%205.2.0/"
-          subprocess.run(["wget", "-q", sub_url, "-O", "sub.html"], check=True)
+          subprocess.run(["wget", "-q", "--tries=5", sub_url, "-O", "sub.html"], check=True)
           html = open("sub.html", encoding="utf-8", errors="ignore").read()
 
           links = sorted(set(re.findall(r"href=\"(https?://[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download|/projects/qosgpl/files/[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download)\"", html, re.I)))
@@ -35,7 +35,8 @@ jobs:
               target = link if link.startswith("http") else sf_host + link
               out_file = f"parts/kernel_part_{idx:02d}"
               print(f"Downloading part {idx}:", target)
-              subprocess.run(["wget", "-nv", target, "-O", out_file], check=True)
+              subprocess.run(["wget", "-nv", "-c", "--tries=5", "--waitretry=5", "--retry-connrefused", target, "-O", out_file], check=True)
+              time.sleep(3)
           '
           cat ~/build/parts/kernel_part_* | tar -xzf - -C ~/build/qnap_src
           rm -rf ~/build/parts
@@ -101,7 +102,6 @@ jobs:
           qdk_url = "https://" + "github.com" + "/qnap-dev/QDK.git"
           subprocess.run(["git", "clone", qdk_url], check=True)
           '
-          # 安装 QDK 并注册 /etc/config/qpkg.conf 路径
           sudo mkdir -p /opt/QDK /etc/config
           sudo cp -rf ~/build/QDK/shared/* /opt/QDK/
           sudo chmod +x /opt/QDK/bin/*
@@ -109,7 +109,6 @@ jobs:
           printf "[QDK]\nInstall_Path = /opt/QDK\n" | sudo tee /etc/config/qpkg.conf
           export QDK_PATH=/opt/QDK
 
-          # 创建标准 QDK 工程
           mkdir -p ~/build/qdk_proj && cd ~/build/qdk_proj
           qbuild --create-env AVL6381_Driver
 
@@ -205,3 +204,4 @@ jobs:
         with:
           name: qnap-avl6381-qpkg
           path: ~/build/qnap-avl6381-ts464c2.qpkg
+
