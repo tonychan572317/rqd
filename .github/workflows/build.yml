@@ -13,48 +13,34 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3 gcc-10 g++-10 file
+          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3 gcc-10 g++-10
 
-      - name: Download QNAP QTS 5.2 (Linux 5.10.60) GPL Kernel Source
+      - name: Download & Extract QNAP QTS 5.2.0 (Linux 5.10.60) Split Kernel
         run: |
-          mkdir -p ~/build && cd ~/build
+          mkdir -p ~/build/parts ~/build/qnap_src && cd ~/build
           python3 -c '
           import subprocess, re
 
           sf_host = "https://" + "sourceforge.net"
-          index_url = f"{sf_host}/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/"
-          subprocess.run(["wget", "-q", index_url, "-O", "index.html"], check=True)
-          html = open("index.html", encoding="utf-8", errors="ignore").read()
+          sub_url = f"{sf_host}/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/QTS%205.2.0/"
+          subprocess.run(["wget", "-q", sub_url, "-O", "sub.html"], check=True)
+          html = open("sub.html", encoding="utf-8", errors="ignore").read()
 
-          # 排除加密的 5.2.3，优先使用同样是 5.10.60-qnap 内核的 QTS 5.2.0 / 5.1.0 标准源码包
-          all_dirs = sorted(set(re.findall(r"href=\"(/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/QTS%205\.[12][^\"/]*)/\"", html, re.I)), reverse=True)
-          dirs = [d for d in all_dirs if "5.2.3" not in d]
-          print("Candidate QTS 5.x GPL dirs:", dirs)
+          # 匹配 QTS_Kernel_5.2.0.*.0.tar.gz 与 .1.tar.gz 分卷并按 .0, .1 顺序排序
+          links = sorted(set(re.findall(r"href=\"(https?://[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download|/projects/qosgpl/files/[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download)\"", html, re.I)))
+          print("Kernel split parts:", links)
+          if not links:
+              raise RuntimeError("No QTS 5.2.0 kernel parts found")
 
-          ok = False
-          for d in dirs:
-              sub_url = sf_host + d + "/"
-              subprocess.run(["wget", "-q", sub_url, "-O", "sub.html"], check=True)
-              sub_html = open("sub.html", encoding="utf-8", errors="ignore").read()
-              dl_links = re.findall(r"href=\"(https?://[^\"]*Kernel[^\"]*\.tar\.gz/download|/projects/qosgpl/files/[^\"]*Kernel[^\"]*\.tar\.gz/download)\"", sub_html, re.I)
-              for link in dl_links:
-                  target = link if link.startswith("http") else sf_host + link
-                  print("Trying QNAP Kernel:", target)
-                  res = subprocess.run(["wget", "-nv", target, "-O", "qnap_kernel.tar.gz"])
-                  if res.returncode == 0:
-                      ftype = subprocess.check_output(["file", "-b", "qnap_kernel.tar.gz"]).decode()
-                      print("Downloaded file type:", ftype.strip())
-                      if "gzip" in ftype.lower() or "tar" in ftype.lower() or "xz" in ftype.lower():
-                          ok = True
-                          break
-              if ok:
-                  break
-          if not ok:
-              raise RuntimeError("Failed to find an unencrypted QNAP QTS 5.x kernel tarball")
+          for idx, link in enumerate(links):
+              target = link if link.startswith("http") else sf_host + link
+              out_file = f"parts/kernel_part_{idx:02d}"
+              print(f"Downloading part {idx}:", target)
+              subprocess.run(["wget", "-nv", target, "-O", out_file], check=True)
           '
-          mkdir -p qnap_src
-          tar -xf qnap_kernel.tar.gz -C qnap_src
-          find qnap_src -maxdepth 4 -type d
+          cat ~/build/parts/kernel_part_* | tar -xzf - -C ~/build/qnap_src
+          rm -rf ~/build/parts
+          find ~/build/qnap_src -maxdepth 4 -type d
 
       - name: Prepare TS-464C2 (x86_64 5.10.60-qnap) Kernel Headers & RC Core
         run: |
@@ -167,14 +153,14 @@ jobs:
               exit 0
           """)
 
-          with open(f"{work}/data/avl6381.sh", "w") as f:
-              f.write(service_sh)
+          open(f"{work}/data/avl6381.sh", "w").write(service_sh)
           os.chmod(f"{work}/data/avl6381.sh", 0o755)
 
           data_tgz = f"{work}/data.tar.gz"
-          with tarfile.open(data_tgz, "w:gz") as tar:
-              for item in os.listdir(f"{work}/data"):
-                  tar.add(f"{work}/data/{item}", arcname=item)
+          tar = tarfile.open(data_tgz, "w:gz")
+          for item in os.listdir(f"{work}/data"):
+              tar.add(f"{work}/data/{item}", arcname=item)
+          tar.close()
 
           data_size = os.path.getsize(data_tgz)
 
@@ -225,5 +211,13 @@ jobs:
           actual_len = len(dummy_header.encode("utf-8"))
           final_header = header_template.replace("__SCRIPT_LEN__", f"{actual_len:06d}").replace("__DATA_LEN__", f"{data_size:010d}").encode("utf-8")
 
-          with open(out_qpkg, "wb") as out_f:
-              out_f.write(final_header)
+          open(out_qpkg, "wb").write(final_header + open(data_tgz, "rb").read())
+          os.chmod(out_qpkg, 0o755)
+          print("Successfully built QPKG:", out_qpkg)
+          '
+
+      - name: Upload QPKG Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: qnap-avl6381-qpkg
+          path: ~/build/qnap-avl6381-ts464c2.qpkg
