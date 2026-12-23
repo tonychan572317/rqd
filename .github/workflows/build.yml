@@ -1,3 +1,4 @@
+
 name: Build Synology AVL6381 Driver SPK
 
 on:
@@ -29,23 +30,24 @@ jobs:
 
           root = "https://" + "archive." + "synology.com" + "/download/ToolChain/"
 
-          # 1. 查找 7.2 Toolchain
+          # 1. 查找 7.2 Toolchain (直接匹配 x86_64 apollolake .txz)
           tc_root = root + "toolchain/"
           ver_dirs = sorted([u for u in get_links(tc_root) if "/7.2" in u], reverse=True)
           print("Toolchain 7.2 dirs:", ver_dirs)
-          plat_dirs = [u for u in get_links(ver_dirs[0]) if "apollolake" in u.lower()]
-          print("Toolchain platform dirs:", plat_dirs)
-          tc_files = [u for u in get_links(plat_dirs[0]) if u.endswith(".txz")]
+          tc_files = [u for u in get_links(ver_dirs[0]) if "apollolake" in u.lower() and "x86_64" in u.lower() and u.endswith(".txz")]
           print("Downloading toolchain:", tc_files[0])
           subprocess.run(["curl", "-fL", tc_files[0], "-o", "toolchain.txz"], check=True)
 
-          # 2. 查找 7.2 Kernel GPL Source
+          # 2. 查找对应版本的 Kernel GPL Source (直接匹配 apollolake linux-4.4 .txz)
           kr_root = root + "Synology%20NAS%20GPL%20Source/"
           kver_dirs = sorted([u for u in get_links(kr_root) if "/7.2" in u], reverse=True)
           print("Kernel 7.2 dirs:", kver_dirs)
-          kplat_dirs = [u for u in get_links(kver_dirs[0]) if "apollolake" in u.lower()]
-          print("Kernel platform dirs:", kplat_dirs)
-          kr_files = [u for u in get_links(kplat_dirs[0]) if "linux-4.4" in u.lower() and u.endswith(".txz")]
+          kr_links = get_links(kver_dirs[0])
+          kr_files = [u for u in kr_links if "apollolake" in u.lower() and "linux-4.4" in u.lower() and u.endswith(".txz")]
+          if not kr_files:
+              # 若在子目录中则进入 apollolake 子目录查找
+              sub_dirs = [u for u in kr_links if "apollolake" in u.lower()]
+              kr_files = [u for u in get_links(sub_dirs[0]) if "linux-4.4" in u.lower() and u.endswith(".txz")]
           print("Downloading kernel:", kr_files[0])
           subprocess.run(["curl", "-fL", kr_files[0], "-o", "kernel.txz"], check=True)
           '
