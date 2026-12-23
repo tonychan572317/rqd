@@ -45,8 +45,11 @@ jobs:
           ./scripts/config --module DVB_USB_V2
           ./scripts/config --module RC_CORE
 
+          GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
           export ARCH=x86_64
-          export CROSS_COMPILE=$(ls -d ~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu- | head -n 1)
+          export CROSS_COMPILE="${GCC_BIN%gcc}"
+          echo "Using CROSS_COMPILE=$CROSS_COMPILE"
+
           make olddefconfig
           make prepare
           make modules_prepare
@@ -63,11 +66,12 @@ jobs:
           subprocess.run(["git", "clone", u], check=True)
           '
           cd avl6381
-          ls -la
+          cat Makefile
           KDIR=$(ls -d ~/build/linux-4.4* | head -n 1)
-          CROSS=$(ls -d ~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu- | head -n 1)
-          make clean || true
-          make -j$(nproc) KDIR="$KDIR" ARCH=x86_64 CROSS_COMPILE="$CROSS"
+          GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
+          CROSS="${GCC_BIN%gcc}"
+
+          make -C "$KDIR" M="$(pwd)" ARCH=x86_64 CROSS_COMPILE="$CROSS" modules
 
       - name: Package Synology SPK
         run: |
@@ -77,6 +81,9 @@ jobs:
           find ~/build/linux-4.4*/drivers/media -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.fw" -exec cp {} "$SPK_ROOT/package/firmware/" \;
+
+          ls -la "$SPK_ROOT/package/modules/"
+          ls -la "$SPK_ROOT/package/firmware/"
 
           python3 -c '
           import os, textwrap
