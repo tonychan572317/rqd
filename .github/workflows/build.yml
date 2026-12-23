@@ -1,0 +1,137 @@
+name: Build Synology AVL6381 Driver SPK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3
+
+      - name: Download Synology DSM 7.2 Apollolake Toolchain & Kernel
+        run: |
+          mkdir -p ~/build && cd ~/build
+          wget -q "https://synologydownload.com"
+          wget -q "https://synologydownload.com"
+          tar -xf apollolake-gcc1220_glibc236_x86_64-GPL.txz
+          tar -xf linux-4.4.302.txz
+
+      - name: Build DVB Core Kernel Modules
+        run: |
+          cd ~/build/linux-4.4.302
+          cp synoconfigs/apollolake .config
+          ./scripts/config --module MEDIA_SUPPORT
+          ./scripts/config --enable MEDIA_DIGITAL_TV_SUPPORT
+          ./scripts/config --enable MEDIA_USB_SUPPORT
+          ./scripts/config --module DVB_CORE
+          ./scripts/config --module DVB_USB_V2
+          ./scripts/config --module RC_CORE
+
+          export ARCH=x86_64
+          export CROSS_COMPILE=~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu-
+          make olddefconfig
+          make prepare
+          make modules_prepare
+          make -j$(nproc) M=drivers/media/rc modules
+          make -j$(nproc) M=drivers/media/dvb-core modules
+          make -j$(nproc) M=drivers/media/usb/dvb-usb-v2 modules
+
+      - name: Clone & Cross-Compile AVL6381 Driver
+        run: |
+          cd ~/build
+          git clone https://github.com
+          cd avl6381
+          make clean || true
+          make -j$(nproc) KDIR=~/build/linux-4.4.302 ARCH=x86_64 CROSS_COMPILE=~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu-
+
+      - name: Package Synology SPK
+        run: |
+          SPK_ROOT=~/build/spk_build
+          mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts" "$SPK_ROOT/conf"
+
+          find ~/build/linux-4.4.302/drivers/media -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
+          find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
+          find ~/build/avl6381 -name "*.fw" -exec cp {} "$SPK_ROOT/package/firmware/" \;
+
+          cat << 'EOF' > "$SPK_ROOT/INFO"
+          package="avl6381-driver"
+          version="1.0.0-0001"
+          os_min_ver="7.1-42661"
+          description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (apollolake)"
+          arch="apollolake"
+          maintainer="CustomBuild"
+          displayname="AVL6381 USB TV Tuner Driver"
+          EOF
+
+          cat << 'EOF' > "$SPK_ROOT/conf/privilege"
+          {
+              "defaults": {
+                  "run-as": "root"
+              }
+          }
+          EOF
+
+          cat << 'EOF' > "$SPK_ROOT/scripts/start-stop-status"
+          #!/bin/sh
+          PKG_DIR="/var/packages/avl6381-driver/target"
+
+          load_modules() {
+              mkdir -p /lib/firmware
+              cp -f ${PKG_DIR}/firmware/*.fw /lib/firmware/ 2>/dev/null || true
+              for mod in rc-core dvb-core dvb-usb-v2 mxl603 avl6381 dvb-usb-it930x; do
+                  if [ -f "${PKG_DIR}/modules/${mod}.ko" ]; then
+                      insmod "${PKG_DIR}/modules/${mod}.ko" 2>/dev/null || true
+                  fi
+              done
+              sleep 2
+              [ -d /dev/dvb ] && chmod -R 777 /dev/dvb
+          }
+
+          unload_modules() {
+              for mod in dvb-usb-it930x avl6381 mxl603 dvb-usb-v2 dvb-core rc-core; do
+                  rmmod "$mod" 2>/dev/null || true
+              done
+          }
+
+          case "$1" in
+              start)
+                  load_modules
+                  exit 0
+                  ;;
+              stop)
+                  unload_modules
+                  exit 0
+                  ;;
+              status)
+                  if lsmod | grep -q "avl6381"; then
+                      exit 0
+                  else
+                      exit 1
+                  fi
+                  ;;
+              *)
+                  exit 1
+                  ;;
+          esac
+          EOF
+          chmod +x "$SPK_ROOT/scripts/start-stop-status"
+
+          cd "$SPK_ROOT/package"
+          tar -czf "$SPK_ROOT/package.tgz" *
+          rm -rf "$SPK_ROOT/package"
+
+          cd "$SPK_ROOT"
+          tar -cf ~/build/avl6381-driver-apollolake-7.2.spk INFO package.tgz scripts conf
+
+      - name: Upload SPK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: avl6381-driver-apollolake-7.2
+          path: ~/build/avl6381-driver-apollolake-7.2.spk
