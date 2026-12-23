@@ -1,4 +1,4 @@
-name: Build QNAP TS-464C2 QTS 5.2 AVL6381 QPKG
+name: Build Synology DSM 6.2.4 AVL6381 Driver SPK
 
 on:
   push:
@@ -13,68 +13,54 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3 gcc-10 g++-10
+          sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev wget tar xz-utils python3
 
-      - name: Download & Extract QNAP QTS 5.2.0 (Linux 5.10.60) Split Kernel
+      - name: Download Synology DSM 6.2.4 Apollolake Toolchain & Kernel
         run: |
-          mkdir -p ~/build/parts ~/build/qnap_src && cd ~/build
+          mkdir -p ~/build && cd ~/build
           python3 -c '
-          import subprocess, re, time
+          import subprocess
 
-          sf_host = "https://" + "sourceforge.net"
-          sub_url = f"{sf_host}/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/QTS%205.2.0/"
-          subprocess.run(["wget", "-q", "--tries=5", sub_url, "-O", "sub.html"], check=True)
-          html = open("sub.html", encoding="utf-8", errors="ignore").read()
+          sf_base = "https://" + "sourceforge.net" + "/projects/dsgpl/files"
+          syno_base = "https://" + "global." + "synologydownload.com" + "/download/ToolChain"
 
-          links = sorted(set(re.findall(r"href=\"(https?://[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download|/projects/qosgpl/files/[^\"]*QTS_Kernel_5\.2\.0[^\"]*\.tar\.gz/download)\"", html, re.I)))
-          print("Kernel split parts:", links)
-          if not links:
-              raise RuntimeError("No QTS 5.2.0 kernel parts found")
+          tc_url = f"{sf_base}/Tool%20Chain/DSM%206.2.4%20Tool%20Chains/Intel%20x86%20Linux%204.4.59%20%28Apollolake%29/apollolake-gcc493_glibc220_linaro_x86_64-GPL.txz/download"
+          print("Downloading toolchain via wget...")
+          subprocess.run(["wget", "-nv", tc_url, "-O", "toolchain.txz"], check=True)
 
-          mirrors = ["", "jaist", "nchc", "cfhcable", "pilotfiber", "kumisystems"]
+          kr_candidates = [
+              f"{syno_base}/Synology%20NAS%20GPL%20Source/6.2-25556/apollolake/linux-4.4.x.txz",
+              f"{sf_base}/Synology%20NAS%20GPL%20Source/22259branch/apollolake-source/linux-4.4.x.txz/download"
+          ]
 
-          for idx, link in enumerate(links):
-              base_target = link if link.startswith("http") else sf_host + link
-              out_file = f"parts/kernel_part_{idx:02d}"
-              ok = False
-              for attempt in range(20):
-                  m = mirrors[attempt % len(mirrors)]
-                  target = f"{base_target}?use_mirror={m}" if m else base_target
-                  label = m if m else "auto"
-                  print(f"Downloading part {idx} (attempt {attempt+1}, mirror={label}):", target)
-                  res = subprocess.run(["wget", "-nv", "-c", "--timeout=30", target, "-O", out_file])
-                  if res.returncode == 0:
-                      ok = True
-                      break
-                  time.sleep(6)
-              if not ok:
-                  raise RuntimeError(f"Failed to download part {idx} after 20 attempts")
-              time.sleep(3)
+          ok = False
+          for u in kr_candidates:
+              print("Downloading kernel from:", u)
+              res = subprocess.run(["wget", "-nv", u, "-O", "kernel.txz"])
+              if res.returncode == 0:
+                  ok = True
+                  break
+          if not ok:
+              raise RuntimeError("Failed to download DSM 6.2.4 kernel source")
           '
-          cat ~/build/parts/kernel_part_* | tar -xzf - -C ~/build/qnap_src
-          rm -rf ~/build/parts
+          tar -xf toolchain.txz
+          tar -xf kernel.txz
 
-      - name: Prepare TS-464C2 (x86_64 5.10.60-qnap) Kernel Headers & RC Core
+      - name: Prepare Synology 6.2.4 Kernel Headers & RC Core
         run: |
-          KDIR=~/build/qnap_src/GPL_QTS/src/linux-5.10
-          echo "Using KDIR=$KDIR"
-          echo "$KDIR" > ~/build/kdir.txt
-
-          CFG=$(find ~/build/qnap_src/GPL_QTS/kernel_cfg -iname "*TS-X64*" -type f | head -n 1)
-          [ -z "$CFG" ] && CFG=$(find ~/build/qnap_src/GPL_QTS/kernel_cfg -iname "*x86_64*" -type f | head -n 1)
-          echo "Selected kernel config: $CFG"
-
-          cd "$KDIR"
-          cp "$CFG" .config
-
-          ./scripts/config --set-str LOCALVERSION "-qnap"
+          cd ~/build/linux-4.4*
+          cp synoconfigs/apollolake .config
+          ./scripts/config --set-str LOCALVERSION "+"
           ./scripts/config --module MEDIA_SUPPORT
           ./scripts/config --enable MEDIA_DIGITAL_TV_SUPPORT
           ./scripts/config --enable MEDIA_USB_SUPPORT
           ./scripts/config --module RC_CORE
 
+          GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
           export ARCH=x86_64
-          export CC=gcc-10
+          export CROSS_COMPILE="${GCC_BIN%gcc}"
+          echo "Using CROSS_COMPILE=$CROSS_COMPILE"
+
           make olddefconfig
           make prepare
           make modules_prepare
@@ -89,134 +75,104 @@ jobs:
           subprocess.run(["git", "clone", u], check=True)
           '
           cd avl6381
-          KDIR=$(cat ~/build/kdir.txt)
+          KDIR=$(ls -d ~/build/linux-4.4* | head -n 1)
+          GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
+          CROSS="${GCC_BIN%gcc}"
 
           mkdir -p linuxdvb
           cp -f "$KDIR"/drivers/media/dvb-core/*.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/dvb-core/*.h linuxdvb/ || true
           cp -f "$KDIR"/drivers/media/dvb-frontends/dvb*.* linuxdvb/ || true
-          cp -f "$KDIR"/drivers/media/usb/dvb-usb/*.c linuxdvb/ || true
-          cp -f "$KDIR"/drivers/media/usb/dvb-usb/*.h linuxdvb/ || true
-          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/*.c linuxdvb/ || true
-          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/*.h linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/usb-urb.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/dvb-usb*.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/dvb-usb*.h linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/usb_urb.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/dvb_usb* linuxdvb/ || true
 
-          sed -i 's/dvb-core-objs :=.*/dvb-core-objs := linuxdvb\/dvbdev.o linuxdvb\/dmxdev.o linuxdvb\/dvb_demux.o linuxdvb\/dvb_ca_en50221.o linuxdvb\/dvb_frontend.o linuxdvb\/dvb_net.o linuxdvb\/dvb_ringbuffer.o linuxdvb\/dvb_math.o/' Makefile
-
-          export ARCH=x86_64
-          export CC=gcc-10
-          make -C "$KDIR" M="$(pwd)" \
+          make -C "$KDIR" M="$(pwd)" ARCH=x86_64 CROSS_COMPILE="$CROSS" \
             EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
             modules
 
-      - name: Package Official QNAP QPKG via QDK (qbuild)
+      - name: Package Synology DSM 6.2.4 SPK
         run: |
-          cd ~/build
-          python3 -c '
-          import subprocess
-          qdk_url = "https://" + "github.com" + "/qnap-dev/QDK.git"
-          subprocess.run(["git", "clone", qdk_url], check=True)
-          '
-          sudo mkdir -p /opt/QDK /etc/config
-          sudo cp -rf ~/build/QDK/shared/* /opt/QDK/
-          sudo chmod +x /opt/QDK/bin/*
-          sudo ln -sf /opt/QDK/bin/qbuild /usr/local/bin/qbuild
-          printf "[QDK]\nInstall_Path = /opt/QDK\n" | sudo tee /etc/config/qpkg.conf
+          SPK_ROOT=~/build/spk_build
+          mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts"
 
-          # 在工作目录建立 QDK 软链接以便 qbuild 定位 scripts/qinstall.sh
-          mkdir -p ~/build/qdk_proj && cd ~/build/qdk_proj
-          ln -sf /opt/QDK ~/build/qdk_proj/QDK
-          qbuild --create-env AVL6381_Driver
-
-          cd ~/build/qdk_proj/AVL6381_Driver
-          ln -sf /opt/QDK ~/build/qdk_proj/AVL6381_Driver/QDK
-          mkdir -p shared/modules shared/firmware
-
-          KDIR=$(cat ~/build/kdir.txt)
-          find "$KDIR/drivers/media/rc" -name "*.ko" -exec cp {} shared/modules/ \;
-          find ~/build/avl6381 -name "*.ko" -exec cp {} shared/modules/ \;
-          find ~/build/avl6381 -name "*.fw" -exec cp {} shared/firmware/ \;
-
-          ls -la shared/modules/
-          ls -la shared/firmware/
+          find ~/build/linux-4.4*/drivers/media/rc -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
+          find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
+          find ~/build/avl6381 -name "*.fw" -exec cp {} "$SPK_ROOT/package/firmware/" \;
 
           python3 -c '
           import os, textwrap
+          root = os.path.expanduser("~/build/spk_build")
 
-          proj = os.path.expanduser("~/build/qdk_proj/AVL6381_Driver")
+          with open(f"{root}/INFO", "w") as f:
+              f.write(textwrap.dedent("""\
+                  package="avl6381-driver"
+                  version="1.0.1-0002"
+                  os_min_ver="6.2-23739"
+                  description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 6.2.4 (4.4.59+ apollolake)"
+                  arch="apollolake"
+                  maintainer="CustomBuild"
+                  displayname="AVL6381 USB TV Tuner Driver"
+              """))
 
-          qpkg_cfg = textwrap.dedent("""\
-              QPKG_NAME="AVL6381_Driver"
-              QPKG_DISPLAY_NAME="AVL6381 USB TV Tuner Driver"
-              QPKG_VER="1.0.0"
-              QPKG_AUTHOR="CustomBuild"
-              QPKG_LICENSE="GPLv2"
-              QPKG_SUMMARY="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for TS-464C2"
-              QPKG_SERVICE_PROGRAM="AVL6381_Driver.sh"
-              QPKG_RC_NUM="101"
-              QPKG_WEBUI=""
-              QPKG_WEB_PORT=""
-              QPKG_SERVICE_PORT=""
-              QPKG_REQUIRE=""
-              QPKG_CONFLICT=""
-              QPKG_CONFIG=""
-              QPKG_CONFIG_DIR=""
-              QTS_MINI_VERSION="5.0.0"
-              QTS_MAX_VERSION=""
-              QPKG_VOLUME_SELECT="1"
-              QPKG_USE_PROXY="0"
-              QPKG_DESKTOP_APP="0"
-              QPKG_TIMEOUT="10,60"
-          """)
-          open(f"{proj}/qpkg.cfg", "w").write(qpkg_cfg)
+          with open(f"{root}/scripts/start-stop-status", "w") as f:
+              f.write(textwrap.dedent("""\
+                  #!/bin/sh
+                  PKG_DIR="/var/packages/avl6381-driver/target"
 
-          service_sh = textwrap.dedent("""\
-              #!/bin/sh
-              CONF=/etc/config/qpkg.conf
-              QPKG_NAME="AVL6381_Driver"
-              QPKG_ROOT=$(/sbin/getcfg $QPKG_NAME Install_Path -f $CONF)
+                  load_modules() {
+                      mkdir -p /lib/firmware
+                      cp -f ${PKG_DIR}/firmware/*.fw /lib/firmware/ 2>/dev/null || true
+                      for mod in rc-core dvb-core dvb_usb_v2 mxl603 avl6381 it930x; do
+                          if [ -f "${PKG_DIR}/modules/${mod}.ko" ]; then
+                              insmod "${PKG_DIR}/modules/${mod}.ko" 2>/dev/null || true
+                          fi
+                      done
+                      sleep 3
+                      [ -d /dev/dvb ] && chmod -R 777 /dev/dvb
+                  }
 
-              case "$1" in
-                start)
-                  ENABLED=$(/sbin/getcfg $QPKG_NAME Enable -u -d FALSE -f $CONF)
-                  if [ "$ENABLED" != "TRUE" ]; then
-                    echo "$QPKG_NAME is disabled."
-                    exit 1
-                  fi
-                  mkdir -p /lib/firmware
-                  cp -f ${QPKG_ROOT}/firmware/*.fw /lib/firmware/ 2>/dev/null || true
-                  for mod in rc-core dvb-core dvb_usb_v2 mxl603 avl6381 it930x; do
-                    if [ -f "${QPKG_ROOT}/modules/${mod}.ko" ]; then
-                      /sbin/insmod "${QPKG_ROOT}/modules/${mod}.ko" 2>/dev/null || true
-                    fi
-                  done
-                  sleep 2
-                  [ -d /dev/dvb ] && chmod -R 777 /dev/dvb
-                  ;;
-                stop)
-                  for mod in it930x avl6381 mxl603 dvb_usb_v2 dvb-core rc-core; do
-                    /sbin/rmmod "$mod" 2>/dev/null || true
-                  done
-                  ;;
-                restart)
-                  $0 stop
-                  $0 start
-                  ;;
-                *)
-                  echo "Usage: $0 {start|stop|restart}"
-                  exit 1
-              esac
-              exit 0
-          """)
-          open(f"{proj}/shared/AVL6381_Driver.sh", "w").write(service_sh)
-          os.chmod(f"{proj}/shared/AVL6381_Driver.sh", 0o755)
+                  unload_modules() {
+                      for mod in it930x avl6381 mxl603 dvb_usb_v2 dvb-core rc-core; do
+                          rmmod "$mod" 2>/dev/null || true
+                      done
+                  }
+
+                  case "$1" in
+                      start)
+                          load_modules
+                          exit 0
+                          ;;
+                      stop)
+                          unload_modules
+                          exit 0
+                          ;;
+                      status)
+                          if lsmod | grep -q "avl6381"; then
+                              exit 0
+                          else
+                              exit 1
+                          fi
+                          ;;
+                      *)
+                          exit 1
+                          ;;
+                  esac
+              """))
           '
+          chmod +x "$SPK_ROOT/scripts/start-stop-status"
 
-          qbuild --build-arch x86_64
-          ls -la build/
-          cp build/*.qpkg ~/build/qnap-avl6381-ts464c2.qpkg
+          cd "$SPK_ROOT/package"
+          tar -czf "$SPK_ROOT/package.tgz" *
+          rm -rf "$SPK_ROOT/package"
 
-      - name: Upload QPKG Artifact
+          cd "$SPK_ROOT"
+          tar -cf ~/build/avl6381-driver-apollolake-6.2.spk INFO package.tgz scripts
+
+      - name: Upload SPK Artifact
         uses: actions/upload-artifact@v5
         with:
-          name: qnap-avl6381-qpkg
-          path: ~/build/qnap-avl6381-ts464c2.qpkg
-
+          name: avl6381-driver-apollolake-6.2
+          path: ~/build/avl6381-driver-apollolake-6.2.spk
