@@ -31,24 +31,25 @@ jobs:
           if not links:
               raise RuntimeError("No QTS 5.2.0 kernel parts found")
 
-          mirrors = ["jaist", "nchc", "cfhcable", "pilotfiber", ""]
+          mirrors = ["", "jaist", "nchc", "cfhcable", "pilotfiber", "kumisystems"]
 
           for idx, link in enumerate(links):
               base_target = link if link.startswith("http") else sf_host + link
               out_file = f"parts/kernel_part_{idx:02d}"
               ok = False
-              for attempt in range(10):
+              for attempt in range(20):
                   m = mirrors[attempt % len(mirrors)]
                   target = f"{base_target}?use_mirror={m}" if m else base_target
-                  print(f"Downloading part {idx} (attempt {attempt+1}, mirror={m or 'auto'}):", target)
+                  label = m if m else "auto"
+                  print(f"Downloading part {idx} (attempt {attempt+1}, mirror={label}):", target)
                   res = subprocess.run(["wget", "-nv", "-c", "--timeout=30", target, "-O", out_file])
                   if res.returncode == 0:
                       ok = True
                       break
-                  time.sleep(8)
+                  time.sleep(6)
               if not ok:
-                  raise RuntimeError(f"Failed to download part {idx} after 10 attempts")
-              time.sleep(2)
+                  raise RuntimeError(f"Failed to download part {idx} after 20 attempts")
+              time.sleep(3)
           '
           cat ~/build/parts/kernel_part_* | tar -xzf - -C ~/build/qnap_src
           rm -rf ~/build/parts
