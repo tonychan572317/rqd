@@ -89,7 +89,7 @@ jobs:
           cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/dvb_usb* linuxdvb/ || true
 
           make -C "$KDIR" M="$(pwd)" ARCH=x86_64 CROSS_COMPILE="$CROSS" \
-            EXTRA_CFLAGS="-std=gnu99 -I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
+            EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
             modules
 
       - name: Package Synology DSM 6.2.4 SPK
@@ -178,3 +178,4 @@ jobs:
         with:
           name: avl6381-driver-apollolake-6.2
           path: ~/build/avl6381-driver-apollolake-6.2.spk
+
