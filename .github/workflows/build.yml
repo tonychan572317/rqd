@@ -101,11 +101,13 @@ jobs:
           qdk_url = "https://" + "github.com" + "/qnap-dev/QDK.git"
           subprocess.run(["git", "clone", qdk_url], check=True)
           '
-          # 安装 QDK 到系统环境
-          sudo mkdir -p /opt/QDK
+          # 安装 QDK 并注册 /etc/config/qpkg.conf 路径
+          sudo mkdir -p /opt/QDK /etc/config
           sudo cp -rf ~/build/QDK/shared/* /opt/QDK/
           sudo chmod +x /opt/QDK/bin/*
           sudo ln -sf /opt/QDK/bin/qbuild /usr/local/bin/qbuild
+          printf "[QDK]\nInstall_Path = /opt/QDK\n" | sudo tee /etc/config/qpkg.conf
+          export QDK_PATH=/opt/QDK
 
           # 创建标准 QDK 工程
           mkdir -p ~/build/qdk_proj && cd ~/build/qdk_proj
@@ -127,7 +129,6 @@ jobs:
 
           proj = os.path.expanduser("~/build/qdk_proj/AVL6381_Driver")
 
-          # 写入官方 qpkg.cfg 配置文件
           qpkg_cfg = textwrap.dedent("""\
               QPKG_NAME="AVL6381_Driver"
               QPKG_DISPLAY_NAME="AVL6381 USB TV Tuner Driver"
@@ -153,7 +154,6 @@ jobs:
           """)
           open(f"{proj}/qpkg.cfg", "w").write(qpkg_cfg)
 
-          # 写入服务启停脚本
           service_sh = textwrap.dedent("""\
               #!/bin/sh
               CONF=/etc/config/qpkg.conf
@@ -196,7 +196,6 @@ jobs:
           os.chmod(f"{proj}/shared/AVL6381_Driver.sh", 0o755)
           '
 
-          # 使用官方 qbuild 打包 x86_64 架构 QPKG
           qbuild --build-arch x86_64
           ls -la build/
           cp build/*.qpkg ~/build/qnap-avl6381-ts464c2.qpkg
