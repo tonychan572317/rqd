@@ -34,30 +34,25 @@ jobs:
           tar -xf toolchain.txz
           tar -xf kernel.txz
 
-      - name: Build DVB Core Kernel Modules
+      - name: Prepare Synology Kernel Headers & RC Core
         run: |
           cd ~/build/linux-4.4*
           cp synoconfigs/apollolake .config
           ./scripts/config --module MEDIA_SUPPORT
           ./scripts/config --enable MEDIA_DIGITAL_TV_SUPPORT
           ./scripts/config --enable MEDIA_USB_SUPPORT
-          ./scripts/config --module DVB_CORE
-          ./scripts/config --module DVB_USB_V2
           ./scripts/config --module RC_CORE
 
           GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
           export ARCH=x86_64
           export CROSS_COMPILE="${GCC_BIN%gcc}"
-          echo "Using CROSS_COMPILE=$CROSS_COMPILE"
 
           make olddefconfig
           make prepare
           make modules_prepare
           make -j$(nproc) M=drivers/media/rc modules
-          make -j$(nproc) M=drivers/media/dvb-core modules
-          make -j$(nproc) M=drivers/media/usb/dvb-usb-v2 modules
 
-      - name: Clone & Cross-Compile AVL6381 Driver
+      - name: Clone & Cross-Compile AVL6381 Driver Suite
         run: |
           cd ~/build
           python3 -c '
@@ -66,19 +61,32 @@ jobs:
           subprocess.run(["git", "clone", u], check=True)
           '
           cd avl6381
-          cat Makefile
           KDIR=$(ls -d ~/build/linux-4.4* | head -n 1)
           GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
           CROSS="${GCC_BIN%gcc}"
 
-          make -C "$KDIR" M="$(pwd)" ARCH=x86_64 CROSS_COMPILE="$CROSS" modules
+          # 准备 avl6381/linuxdvb 所需的内核 DVB 源码文件
+          mkdir -p linuxdvb
+          cp -f "$KDIR"/drivers/media/dvb-core/*.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/dvb-core/*.h linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/dvb-frontends/dvb*.* linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/usb-urb.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/dvb-usb*.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/dvb-usb*.h linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/usb_urb.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/dvb_usb* linuxdvb/ || true
+
+          # 使用 Kbuild 编译全套模块，传入正确的头文件路径
+          make -C "$KDIR" M="$(pwd)" ARCH=x86_64 CROSS_COMPILE="$CROSS" \
+            EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
+            modules
 
       - name: Package Synology SPK
         run: |
           SPK_ROOT=~/build/spk_build
           mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts" "$SPK_ROOT/conf"
 
-          find ~/build/linux-4.4*/drivers/media -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
+          find ~/build/linux-4.4*/drivers/media/rc -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.fw" -exec cp {} "$SPK_ROOT/package/firmware/" \;
 
@@ -117,7 +125,7 @@ jobs:
                   load_modules() {
                       mkdir -p /lib/firmware
                       cp -f ${PKG_DIR}/firmware/*.fw /lib/firmware/ 2>/dev/null || true
-                      for mod in rc-core dvb-core dvb-usb-v2 mxl603 avl6381 dvb-usb-it930x; do
+                      for mod in rc-core dvb-core dvb_usb_v2 mxl603 avl6381 it930x; do
                           if [ -f "${PKG_DIR}/modules/${mod}.ko" ]; then
                               insmod "${PKG_DIR}/modules/${mod}.ko" 2>/dev/null || true
                           fi
@@ -127,7 +135,7 @@ jobs:
                   }
 
                   unload_modules() {
-                      for mod in dvb-usb-it930x avl6381 mxl603 dvb-usb-v2 dvb-core rc-core; do
+                      for mod in it930x avl6381 mxl603 dvb_usb_v2 dvb-core rc-core; do
                           rmmod "$mod" 2>/dev/null || true
                       done
                   }
