@@ -46,8 +46,6 @@ jobs:
           echo "Using KDIR=$KDIR"
           echo "$KDIR" > ~/build/kdir.txt
 
-          # 查找 TS-X64 (TS-464C2 所属系列) 官方内核配置文件
-          ls -la ~/build/qnap_src/GPL_QTS/kernel_cfg/
           CFG=$(find ~/build/qnap_src/GPL_QTS/kernel_cfg -iname "*TS-X64*" -type f | head -n 1)
           [ -z "$CFG" ] && CFG=$(find ~/build/qnap_src/GPL_QTS/kernel_cfg -iname "*x86_64*" -type f | head -n 1)
           echo "Selected kernel config: $CFG"
@@ -81,17 +79,18 @@ jobs:
 
           mkdir -p linuxdvb
           cp -f "$KDIR"/drivers/media/dvb-core/*.c linuxdvb/ || true
-          cp -f "$KDIR"/drivers/media/dvb-core/*.h linuxdvb/ || true
           cp -f "$KDIR"/drivers/media/dvb-frontends/dvb*.* linuxdvb/ || true
-          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/usb_urb.c linuxdvb/ || true
-          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/dvb_usb* linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/*.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb/*.h linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/*.c linuxdvb/ || true
+          cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/*.h linuxdvb/ || true
 
           sed -i 's/dvb-core-objs :=.*/dvb-core-objs := linuxdvb\/dvbdev.o linuxdvb\/dmxdev.o linuxdvb\/dvb_demux.o linuxdvb\/dvb_ca_en50221.o linuxdvb\/dvb_frontend.o linuxdvb\/dvb_net.o linuxdvb\/dvb_ringbuffer.o linuxdvb\/dvb_math.o/' Makefile
 
           export ARCH=x86_64
           export CC=gcc-10
           make -C "$KDIR" M="$(pwd)" \
-            EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
+            EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
             modules
 
       - name: Package QNAP TS-464C2 QPKG
