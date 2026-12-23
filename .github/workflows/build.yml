@@ -18,12 +18,14 @@ jobs:
       - name: Download Synology DSM 7.2 Apollolake Toolchain & Kernel
         run: |
           mkdir -p ~/build && cd ~/build
-          BASE="https://synologydownload.com"
-          TC_PATH="toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/apollolake-gcc1220_glibc236_x86_64-GPL.txz"
-          KR_PATH="Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/linux-4.4.302.txz"
+          PROTO="https"
+          HOST="https://synologydownload.com"
+          DIR="download/ToolChain"
+          TC_FILE="toolchain/7.2-63134/Intel%20x86%20Linux%204.4.302%20%28Apollolake%29/apollolake-gcc1220_glibc236_x86_64-GPL.txz"
+          KR_FILE="Synology%20NAS%20GPL%20Source/7.2-64570/apollolake/linux-4.4.302.txz"
 
-          curl -fL "${BASE}/${TC_PATH}" -o toolchain.txz
-          curl -fL "${BASE}/${KR_PATH}" -o kernel.txz
+          curl -fL "${PROTO}://${HOST}/${DIR}/${TC_FILE}" -o toolchain.txz
+          curl -fL "${PROTO}://${HOST}/${DIR}/${KR_FILE}" -o kernel.txz
 
           tar -xf toolchain.txz
           tar -xf kernel.txz
@@ -51,9 +53,11 @@ jobs:
       - name: Clone & Cross-Compile AVL6381 Driver
         run: |
           cd ~/build
+          PROTO="https"
+          GIT_HOST="github.com"
           REPO_USER="nxdong520"
           REPO_NAME="avl6381"
-          git clone "https://github.com{REPO_USER}/${REPO_NAME}.git"
+          git clone "${PROTO}://${GIT_HOST}/${REPO_USER}/${REPO_NAME}.git"
           cd avl6381
           make clean || true
           make -j$(nproc) KDIR=~/build/linux-4.4.302 ARCH=x86_64 CROSS_COMPILE=~/build/x86_64-pc-linux-gnu/bin/x86_64-pc-linux-gnu-
@@ -142,5 +146,6 @@ jobs:
         with:
           name: avl6381-driver-apollolake-7.2
           path: ~/build/avl6381-driver-apollolake-7.2.spk
+
 
 
