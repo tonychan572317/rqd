@@ -31,12 +31,24 @@ jobs:
           if not links:
               raise RuntimeError("No QTS 5.2.0 kernel parts found")
 
+          mirrors = ["jaist", "nchc", "cfhcable", "pilotfiber", ""]
+
           for idx, link in enumerate(links):
-              target = link if link.startswith("http") else sf_host + link
+              base_target = link if link.startswith("http") else sf_host + link
               out_file = f"parts/kernel_part_{idx:02d}"
-              print(f"Downloading part {idx}:", target)
-              subprocess.run(["wget", "-nv", "-c", "--tries=5", "--waitretry=5", "--retry-connrefused", target, "-O", out_file], check=True)
-              time.sleep(3)
+              ok = False
+              for attempt in range(10):
+                  m = mirrors[attempt % len(mirrors)]
+                  target = f"{base_target}?use_mirror={m}" if m else base_target
+                  print(f"Downloading part {idx} (attempt {attempt+1}, mirror={m or 'auto'}):", target)
+                  res = subprocess.run(["wget", "-nv", "-c", "--timeout=30", target, "-O", out_file])
+                  if res.returncode == 0:
+                      ok = True
+                      break
+                  time.sleep(8)
+              if not ok:
+                  raise RuntimeError(f"Failed to download part {idx} after 10 attempts")
+              time.sleep(2)
           '
           cat ~/build/parts/kernel_part_* | tar -xzf - -C ~/build/qnap_src
           rm -rf ~/build/parts
@@ -204,4 +216,3 @@ jobs:
         with:
           name: qnap-avl6381-qpkg
           path: ~/build/qnap-avl6381-ts464c2.qpkg
-
