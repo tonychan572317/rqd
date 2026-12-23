@@ -1,4 +1,4 @@
-name: Build Synology AVL6381 Driver SPK
+name: Build Synology DSM 6.2.4 AVL6381 Driver SPK
 
 on:
   push:
@@ -15,15 +15,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential git bc bison flex libssl-dev libelf-dev libncurses-dev curl tar xz-utils python3
 
-      - name: Download Synology DSM 7.2 Apollolake Toolchain & Kernel
+      - name: Download Synology DSM 6.2 Apollolake Toolchain & Kernel
         run: |
           mkdir -p ~/build && cd ~/build
           python3 -c '
           import subprocess
 
           host = "global." + "synologydownload.com"
-          tc_url = f"https://{host}/download/ToolChain/toolchain/7.2-72806/Intel%20x86%20Linux%204.4.180%20%28Apollolake%29/apollolake-gcc1220_glibc236_x86_64-GPL.txz"
-          kr_url = f"https://{host}/download/ToolChain/Synology%20NAS%20GPL%20Source/7.2-72806/apollolake/linux-4.4.x.txz"
+          tc_url = f"https://{host}/download/ToolChain/toolchain/6.2-23739/Intel%20x86%20Linux%204.4.59%20%28Apollolake%29/apollolake-gcc493_glibc220_linaro_x86_64-GPL.txz"
+          kr_url = f"https://{host}/download/ToolChain/Synology%20NAS%20GPL%20Source/6.2-23739/apollolake/linux-4.4.x.txz"
 
           print("Downloading toolchain:", tc_url)
           subprocess.run(["curl", "-fL", "--retry", "3", tc_url, "-o", "toolchain.txz"], check=True)
@@ -34,7 +34,7 @@ jobs:
           tar -xf toolchain.txz
           tar -xf kernel.txz
 
-      - name: Prepare Synology Kernel Headers & RC Core
+      - name: Prepare Synology 6.2 Kernel Headers & RC Core
         run: |
           cd ~/build/linux-4.4*
           cp synoconfigs/apollolake .config
@@ -46,6 +46,7 @@ jobs:
           GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
           export ARCH=x86_64
           export CROSS_COMPILE="${GCC_BIN%gcc}"
+          echo "Using CROSS_COMPILE=$CROSS_COMPILE"
 
           make olddefconfig
           make prepare
@@ -65,7 +66,6 @@ jobs:
           GCC_BIN=$(find ~/build -type f -name "x86_64*gcc" | head -n 1)
           CROSS="${GCC_BIN%gcc}"
 
-          # 准备 avl6381/linuxdvb 所需的内核 DVB 源码文件
           mkdir -p linuxdvb
           cp -f "$KDIR"/drivers/media/dvb-core/*.c linuxdvb/ || true
           cp -f "$KDIR"/drivers/media/dvb-core/*.h linuxdvb/ || true
@@ -76,15 +76,15 @@ jobs:
           cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/usb_urb.c linuxdvb/ || true
           cp -f "$KDIR"/drivers/media/usb/dvb-usb-v2/dvb_usb* linuxdvb/ || true
 
-          # 使用 Kbuild 编译全套模块，传入正确的头文件路径
+          # 加上 -std=gnu99 兼容 DSM 6.2 的 GCC 4.9.3
           make -C "$KDIR" M="$(pwd)" ARCH=x86_64 CROSS_COMPILE="$CROSS" \
-            EXTRA_CFLAGS="-I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
+            EXTRA_CFLAGS="-std=gnu99 -I$(pwd)/linuxdvb -I$KDIR/drivers/media/dvb-core -I$KDIR/drivers/media/usb/dvb-usb -I$KDIR/drivers/media/usb/dvb-usb-v2 -I$KDIR/drivers/media/dvb-frontends -I$KDIR/drivers/media/tuners" \
             modules
 
-      - name: Package Synology SPK
+      - name: Package Synology DSM 6.2 SPK
         run: |
           SPK_ROOT=~/build/spk_build
-          mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts" "$SPK_ROOT/conf"
+          mkdir -p "$SPK_ROOT/package/modules" "$SPK_ROOT/package/firmware" "$SPK_ROOT/scripts"
 
           find ~/build/linux-4.4*/drivers/media/rc -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
           find ~/build/avl6381 -name "*.ko" -exec cp {} "$SPK_ROOT/package/modules/" \;
@@ -101,20 +101,11 @@ jobs:
               f.write(textwrap.dedent("""\
                   package="avl6381-driver"
                   version="1.0.0-0001"
-                  os_min_ver="7.1-42661"
-                  description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 7.2 (apollolake)"
+                  os_min_ver="6.2-23739"
+                  description="AVL6381 / MXL603 / IT9303 USB DVB-T2/DTMB/DVB-C Driver for DSM 6.2.4 (apollolake)"
                   arch="apollolake"
                   maintainer="CustomBuild"
                   displayname="AVL6381 USB TV Tuner Driver"
-              """))
-
-          with open(f"{root}/conf/privilege", "w") as f:
-              f.write(textwrap.dedent("""\
-                  {
-                      "defaults": {
-                          "run-as": "root"
-                      }
-                  }
               """))
 
           with open(f"{root}/scripts/start-stop-status", "w") as f:
@@ -169,13 +160,14 @@ jobs:
           rm -rf "$SPK_ROOT/package"
 
           cd "$SPK_ROOT"
-          tar -cf ~/build/avl6381-driver-apollolake-7.2.spk INFO package.tgz scripts conf
+          tar -cf ~/build/avl6381-driver-apollolake-6.2.spk INFO package.tgz scripts
 
       - name: Upload SPK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
-          name: avl6381-driver-apollolake-7.2
-          path: ~/build/avl6381-driver-apollolake-7.2.spk
+          name: avl6381-driver-apollolake-6.2
+          path: ~/build/avl6381-driver-apollolake-6.2.spk
+
 
 
 
